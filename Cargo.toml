@@ -1,0 +1,38 @@
+[package]
+name = "x-archive-native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "x_archive_native"
+# Android 需要 cdylib（.so）；桌面这边同时保留 rlib 给 bin 用
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+xarch = { package = "x-posts-manager", path = "../x-posts-manager" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "fs"] }
+
+# Android：eframe 需要 NativeActivity 后端；ndk-context 用来取 JavaVM 与 Activity，
+# 交给 xarch::android_thumb 做 JNI 抽帧。桌面端不编译这些。
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+# 入口签名要用到 AndroidApp，必须是和 eframe 完全同一个 winit 版本（0.30.12）
+winit = { version = "0.30.12", default-features = false, features = ["android-native-activity"] }
+ndk-context = "0.1"
+
+[profile.release]
+lto = "fat"
+strip = true
+panic = "abort"
+opt-level = "s"
+codegen-units = 1
+
+# 调试构建下 image 的解码慢到离谱（8.7MP 的 jpg 要好几秒），单独给它开优化。
+# 只影响这几个依赖，编译时间基本不变。
+[profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3

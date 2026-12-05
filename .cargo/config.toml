@@ -1,0 +1,5 @@
+# 这个 crate 的 lib 是 cdylib（Android 的 .so 需要）+ rlib（桌面 bin 需要）。
+# 在 Windows/mingw 上链接 cdylib 会默认导出全部符号，符号序号超过 65535 就报
+# 「export ordinal too large」。桌面根本不用这个 DLL，所以关掉自动导出。
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-Wl,--exclude-all-symbols"]

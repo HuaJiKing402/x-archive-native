@@ -1,0 +1,15 @@
+# Rust 构建产物
+/target
+
+# 发布物（用 build.sh / cargo build 重新生成）
+/dist
+
+# 截图与临时探测脚本
+/.shots
+
+# Android：Gradle 与构建产物；libx_archive_native.so 由 build.sh 从 target/ 拷进来
+/android/app/build/
+/android/app/src/main/jniLibs/
+/android/.gradle/
+/android/build/
+/android/local.properties

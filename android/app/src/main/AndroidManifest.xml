@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- hasCode 必须是 true：Thumbnailer 是 Kotlin 类，false 时系统不会挂载应用的 class loader，
+         Rust 侧 loadClass 会找不到 com.xarchive.app.Thumbnailer。 -->
+    <application
+        android:label="@string/app_name"
+        android:hasCode="true"
+        android:allowBackup="false">
+
+        <!-- 用自定义 MainActivity（继承 NativeActivity）接管返回键，
+             lib_name 的 meta-data 依旧生效 -->
+        <activity
+            android:name="com.xarchive.app.MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode|density"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+
+            <!-- 对应 jniLibs/arm64-v8a/libx_archive_native.so -->
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="x_archive_native" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
