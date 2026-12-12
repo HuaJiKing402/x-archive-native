@@ -134,21 +134,24 @@ x-posts-manager/            Web 版 + 核心库（现有目录，扩两个文件
 x-archive-native/           原生版（新增）
   Cargo.toml                见 §3 依赖配置（glow 后端）
   build.ps1 / build.sh      带 RUSTC_WRAPPER= 的构建脚本
-  src/main.rs               启动、单实例、窗口选项
-  src/app.rs                顶层状态 + 事件泵 + 键盘快捷键
-  src/theme.rs              Apple 风格设计令牌（颜色/字号/圆角/间距）
-  src/texture.rs            图片解码线程 + 纹理 LRU
-  src/views/
-    library.rs              网格/列表、筛选、选择
-    authors.rs              作者聚合视图
-    detail.rs               详情面板（右侧 inspector）
-    import.rs               cURL 输入、抓取进度、导入
-    settings.rs             存档目录、ffmpeg、关于
-  src/widgets/
-    card.rs                 帖子卡片
-    chip.rs                 分段控件 / 筛选 chip
-    toast.rs                toast + 进度条
-    modal.rs                轻量对话框
+  src/main.rs               桌面入口（一行：调用 run_desktop）
+  src/lib.rs                模块声明 + 桌面 / Android 启动 + 窗口选项
+  src/app.rs                NativeApp 状态、构造、eframe::App::update、Android 初始化
+  src/chrome/               窗口骨架（实现时按区域拆开，见 README「目录」）
+    top.rs                  标题行、搜索胶囊、窄屏筛选 chip
+    side.rs                 宽屏左侧栏
+    body.rs                 内容区装配 + 按页面分发
+    nav.rs                  底部悬浮胶囊导航
+  src/state.rs              UI 状态机（页面 / 筛选 / 作者聚合 / 导入导出阶段，无 egui 依赖）
+  src/import.rs             导入编排：JSON / cURL / xarc → 预览 → 写库
+  src/export.rs             导出编排：元数据 JSON 与 xarc 归档
+  src/views/                各页面绘制（list / detail / authors / downloads /
+                            import_page / export_page / settings，共用 widgets.rs）
+  src/thumbs.rs             图片解码线程 + 纹理 LRU
+  src/args.rs               命令行与截图回归开关
+  src/back.rs               Android 返回键
+  src/import_bridge.rs      Android SAF 选文件
+  src/export_bridge.rs      Android SAF 写文件
   scripts/                  原生版自己的验证脚本（截图、基准）
 ```
 

@@ -67,8 +67,10 @@ pub fn radius_card() -> CornerRadius {
     CornerRadius::same(12)
 }
 
+/// 控件圆角：输入框、按钮共用同一档，视觉上才像一套东西。
+/// 10 = 34~40 高控件的「圆润但不胶囊」位置；再大就会和分段胶囊（17）打架。
 pub fn radius_control() -> CornerRadius {
-    CornerRadius::same(8)
+    CornerRadius::same(10)
 }
 
 /// 装字体：先中文黑体，再补 emoji 与日文字体做回退。
@@ -101,6 +103,12 @@ pub fn install_fonts(ctx: &egui::Context) {
         }
         loaded.push(path);
     }
+
+    // 图标字体：Phosphor 的 regular 字重，插进 Proportional 的回退链。
+    // 图标码位在私用区（U+E000 起），中文字体里没有，所以只会在需要时被回退命中，
+    // 不会影响正文排版。之后画图标直接 `RichText::new(egui_phosphor::regular::PLAY)` 即可。
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+
     ctx.set_fonts(fonts);
     if loaded.is_empty() {
         xarch::util::log("没有找到可用的中文字体，界面里的中文可能显示为方块");

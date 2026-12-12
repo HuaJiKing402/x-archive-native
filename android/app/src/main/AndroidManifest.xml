@@ -28,5 +28,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 视频交给系统播放器时用的只读出口：私有目录里的 mp4 只能经 content:// 授权访问。
+             exported=false + grantUriPermissions=true：只有拿到临时授权的应用能读，
+             且 openFile 只接受 files/x-likes 下的路径（见 VideoProvider.kt）。 -->
+        <provider
+            android:name="com.xarchive.app.VideoProvider"
+            android:authorities="com.xarchive.app.video"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

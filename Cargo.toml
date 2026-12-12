@@ -9,10 +9,27 @@ name = "x_archive_native"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+chrono = "0.4.45"
 eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts"] }
+# 图标字体。版本线跟 egui 走：0.10 才是 egui 0.32，0.11+ 对应 0.33 以上，别升。
+egui-phosphor = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+serde_json = "1.0"
 xarch = { package = "x-posts-manager", path = "../x-posts-manager" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "fs"] }
+
+# 桌面：系统文件对话框（导入 JSON）
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = "0.18"
+
+# Windows：用 ShellExecuteW 打开视频，交给系统默认播放器。
+# 走 Win32 而不是 `cmd /C start`：路径里的空格、中文、& 都不用自己做引号转义。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # Android：eframe 需要 NativeActivity 后端；ndk-context 用来取 JavaVM 与 Activity，
 # 交给 xarch::android_thumb 做 JNI 抽帧。桌面端不编译这些。
@@ -21,6 +38,7 @@ eframe = { version = "0.32", default-features = false, features = ["glow", "defa
 # 入口签名要用到 AndroidApp，必须是和 eframe 完全同一个 winit 版本（0.30.12）
 winit = { version = "0.30.12", default-features = false, features = ["android-native-activity"] }
 ndk-context = "0.1"
+jni = "0.21"
 
 [profile.release]
 lto = "fat"
