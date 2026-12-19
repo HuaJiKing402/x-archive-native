@@ -15,18 +15,18 @@ pub fn downloads_page(
     ui: &mut egui::Ui,
     st: &UiState,
     t: &Tokens,
-    jobs: &[xarch::queue::Job],
+    jobs: &[Job],
     bottom_pad: f32,
 ) -> Option<DlAction> {
     let mut act = None;
     let pending = st.rows.iter().filter(|r| r.downloadable()).count();
     let live = jobs
         .iter()
-        .filter(|j| j.status == xarch::queue::QUEUED || j.status == xarch::queue::RUNNING)
+        .filter(|j| JobState::of(&j.status).is_busy())
         .count();
     let failed = jobs
         .iter()
-        .filter(|j| j.status == xarch::queue::ERROR || j.status == xarch::queue::PARTIAL)
+        .filter(|j| JobState::of(&j.status).is_failed())
         .count();
 
     egui::ScrollArea::vertical()
@@ -73,7 +73,7 @@ pub fn downloads_page(
             }
 
             // 下载中 → 排队 → 部分 → 失败 → 已取消，按这个顺序排，正在跑的总在最上面
-            let mut ordered: Vec<&xarch::queue::Job> = jobs.iter().collect();
+            let mut ordered: Vec<&Job> = jobs.iter().collect();
             ordered.sort_by_key(|j| {
                 (
                     rank(&j.status),
@@ -162,23 +162,16 @@ pub fn downloads_page(
 
 /// 排序权重：正在下载的排前面，失败的排后面。
 fn rank(status: &str) -> u8 {
-    match status {
-        xarch::queue::RUNNING => 0,
-        xarch::queue::QUEUED => 1,
-        xarch::queue::PARTIAL => 2,
-        xarch::queue::ERROR => 3,
-        _ => 4,
-    }
+    JobState::of(status).rank()
 }
 
 /// 状态胶囊的中文文案与颜色。
 fn status_label(status: &str, t: &Tokens) -> (&'static str, Color32) {
-    match status {
-        xarch::queue::RUNNING => ("下载中", t.accent),
-        xarch::queue::QUEUED => ("排队", t.sub),
-        xarch::queue::PARTIAL => ("部分", Color32::from_rgb(0xE0, 0xA8, 0x3A)),
-        xarch::queue::ERROR => ("失败", Color32::from_rgb(0xF0, 0x6A, 0x5E)),
-        xarch::queue::CANCELLED => ("已取消", t.sub),
-        _ => ("—", t.sub),
-    }
+    let color = match JobState::of(status) {
+        JobState::Running => t.accent,
+        JobState::Partial => Color32::from_rgb(0xE0, 0xA8, 0x3A),
+        JobState::Error => Color32::from_rgb(0xF0, 0x6A, 0x5E),
+        _ => t.sub,
+    };
+    (JobState::of(status).label(), color)
 }

@@ -16,7 +16,7 @@ use crate::app::NativeApp;
 /// 执行一次短读——只读索引和一次 `exists()`，不会卡帧。
 pub fn locate(
     rt: &tokio::runtime::Runtime,
-    core: &xarch::App,
+    core: &crate::core::App,
     id: &str,
     idx: usize,
 ) -> Option<PathBuf> {
@@ -42,11 +42,11 @@ impl NativeApp {
             if let Some(path) = locate(&self.rt, &self.core, id, idx) {
                 match open(&path) {
                     Ok(()) => {
-                        xarch::util::log(&format!("外部播放：{}", path.display()));
+                        crate::core::log(&format!("外部播放：{}", path.display()));
                         self.say("已交给系统播放器");
                     }
                     Err(e) => {
-                        xarch::util::log(&format!("外部播放失败：{e}"));
+                        crate::core::log(&format!("外部播放失败：{e}"));
                         self.say(e);
                     }
                 }
@@ -58,7 +58,7 @@ impl NativeApp {
             self.say("还没下载到本地，已加入下载队列");
         }
         let n = self.core.queue.enqueue(&[id.to_string()]);
-        xarch::util::log(&format!("加入队列：{id}（{n} 条）"));
+        crate::core::log(&format!("加入队列：{id}（{n} 条）"));
     }
 }
 
@@ -127,7 +127,7 @@ pub fn open(path: &Path) -> Result<(), String> {
     use crate::android_jni::{call_static, find_app_class, take_string, with_env};
     use jni::objects::JValue;
 
-    let root = xarch::config::root();
+    let root = crate::core::root();
     let rel = path
         .strip_prefix(&root)
         .map_err(|_| format!("文件不在存档目录内：{}", path.display()))?

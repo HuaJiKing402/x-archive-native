@@ -76,11 +76,11 @@ impl NativeApp {
                                         .map(|r| r.id.clone())
                                         .collect();
                                     let n = self.core.queue.enqueue(&ids);
-                                    xarch::util::log(&format!("加入下载队列：{n} 条"));
+                                    crate::core::log(&format!("加入下载队列：{n} 条"));
                                 }
                                 views::DlAction::CancelAll => {
                                     let n = self.core.queue.cancel(None);
-                                    xarch::util::log(&format!("取消下载任务：{n} 条"));
+                                    crate::core::log(&format!("取消下载任务：{n} 条"));
                                 }
                             }
                             ctx.request_repaint();
@@ -107,7 +107,7 @@ impl NativeApp {
                                 views::ImportAction::Reset => {
                                     self.import.reset();
                                     if let Ok(mut s) = self.core.sync.lock() {
-                                        *s = xarch::xapi::Sync::default();
+                                        *s = Sync::default();
                                     }
                                 }
                                 views::ImportAction::GoDownloads => {

@@ -72,7 +72,7 @@ pub struct Thumbs {
 
 impl Thumbs {
     /// 启动 [`WORKERS`] 个解码线程。`rt` 用来在后台线程里跑核心库的异步取图。
-    pub fn spawn(ctx: &egui::Context, app: Arc<xarch::App>, threads: usize) -> Self {
+    pub fn spawn(ctx: &egui::Context, app: Arc<crate::core::App>, threads: usize) -> Self {
         let rt = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(threads.max(1))
@@ -107,7 +107,7 @@ impl Thumbs {
                     };
                     let t0 = std::time::Instant::now();
                     let bytes = rt.block_on(async {
-                        xarch::thumb::load(&app, &req.key.id, req.key.idx, false, req.want_frame)
+                        crate::core::load_thumb(&app, &req.key.id, req.key.idx, false, req.want_frame)
                             .await
                     });
                     if std::env::var("XPM_DEBUG_SHOT").is_ok() {

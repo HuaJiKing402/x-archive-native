@@ -111,9 +111,9 @@ pub fn install_fonts(ctx: &egui::Context) {
 
     ctx.set_fonts(fonts);
     if loaded.is_empty() {
-        xarch::util::log("没有找到可用的中文字体，界面里的中文可能显示为方块");
+        crate::core::log("没有找到可用的中文字体，界面里的中文可能显示为方块");
     }
-    xarch::util::log(&format!("已加载字体：{loaded:?}"));
+    crate::core::log(&format!("已加载字体：{loaded:?}"));
 }
 
 /// emoji / 日文补充字体：缺了顶多是个别字符画方块，不影响主流程。

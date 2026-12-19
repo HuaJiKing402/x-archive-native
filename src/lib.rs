@@ -21,6 +21,7 @@ mod android_jni;
 mod args;
 mod back;
 mod chrome;
+mod core;
 mod export;
 #[cfg(target_os = "android")]
 mod export_bridge;
@@ -68,7 +69,7 @@ pub extern "C" fn android_main(app: winit::platform::android::activity::AndroidA
         opt,
         Box::new(|cc| Ok(Box::new(NativeApp::new(cc)))),
     ) {
-        xarch::util::log(&format!("Android 启动失败：{e}"));
+        core::log(&format!("Android 启动失败：{e}"));
     }
 }
 

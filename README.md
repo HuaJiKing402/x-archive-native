@@ -7,12 +7,16 @@ X 点赞存档的桌面原生版。Rust + eframe/egui 自绘窗口，不依赖�
 ## 和 Web 版的关系
 
 ```
-x-posts-manager (crate "xarch")  ← 核心：模型/索引/下载队列/抓图/配置
+x-post-core (crate "xarch")      ← 核心：模型/索引/下载队列/抓图/归档/配置
    ├── x-posts-manager (bin)      ← Web 版：axum + 内嵌 Vue
    └── x-archive-native (bin)     ← 本 crate：eframe 窗口
 ```
 
-业务逻辑只写在 `xarch` 里。本 crate 不出现「什么算已存档」「失败怎么重试」这类判断——否则两个前端迟早跑偏。
+业务规则只写在 `x-post-core`（lib 名 `xarch`）里，两端都通过路径依赖引用它。
+本 crate 不出现「什么算已存档」「失败怎么重试」这类判断——否则两个前端迟早跑偏。
+所有 `xarch::` 调用都收口在 `src/core.rs` 适配层，其它模块只认 `crate::core::*`；
+换核心库或改函数签名只动这一处。
+核心库不含 axum/tower，native 的依赖树里也不会把它们编进来。
 
 ## 构建
 

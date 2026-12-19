@@ -3,6 +3,7 @@
 //! 拆分模块后每处都写一长串 `use` 太啰嗦，统一 `use crate::prelude::*;`；
 //! 用 glob 也不会在某个模块里冒出「未使用的 import」警告。
 
+pub(crate) use crate::core::*;
 pub(crate) use crate::state::*;
 pub(crate) use crate::theme::*;
 pub(crate) use crate::args::{arg_value, has_flag, root_arg, short_path};

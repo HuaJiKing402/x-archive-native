@@ -99,7 +99,7 @@ impl NativeApp {
             (out, total)
         });
 
-        let meta = xarch::archive::Meta {
+        let meta = Meta {
             schema: "x-likes-meta".into(),
             version: 1,
             exported_at: chrono::Local::now().to_rfc3339(),
@@ -170,16 +170,16 @@ impl NativeApp {
                     let joined = tokio::task::spawn_blocking(
                         move || -> std::io::Result<state::ExportSummary> {
                             let mut sink = Self::open_export_sink(&path2)?;
-                            let mut w = xarch::archive::ArchiveWriter::new(
+                            let mut w = ArchiveWriter::new(
                                 &mut sink,
-                                xarch::archive::WriteOptions { password },
+                                WriteOptions { password },
                             )?;
                             let encrypted = w.encrypted();
                             let meta_json = serde_json::to_vec(&meta)
                                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
                             w.write_bytes(
-                                xarch::archive::KIND_META,
-                                xarch::archive::METHOD_DEFLATE,
+                                KIND_META,
+                                METHOD_DEFLATE,
                                 "meta.json",
                                 &meta_json,
                                 true,
@@ -194,8 +194,8 @@ impl NativeApp {
                                 }
                                 let entry = format!("{}/status/{}.md", sn, post.id);
                                 w.write_bytes(
-                                    xarch::archive::KIND_MD,
-                                    xarch::archive::METHOD_DEFLATE,
+                                    KIND_MD,
+                                    METHOD_DEFLATE,
                                     &entry,
                                     md,
                                     true,
@@ -213,9 +213,9 @@ impl NativeApp {
                                         .unwrap_or_else(|| name.clone());
                                     let ename = format!("{}/status/{}", sn, base);
                                     let kind = if base.contains("_thumb") {
-                                        xarch::archive::KIND_THUMB
+                                        KIND_THUMB
                                     } else {
-                                        xarch::archive::KIND_MEDIA
+                                        KIND_MEDIA
                                     };
                                     let mut f = std::fs::File::open(fp)?;
                                     w.write_stream(kind, &ename, &mut f, *size)?;

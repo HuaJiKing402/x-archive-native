@@ -5,7 +5,7 @@ use crate::prelude::*;
 
 impl NativeApp {
     /// 预览用的一行摘要：跟状态 cards 一样去掉 t.co 短链再截断。
-    pub(crate) fn sample_of(p: &xarch::model::Post) -> (String, String) {
+    pub(crate) fn sample_of(p: &Post) -> (String, String) {
         let text = p
             .text
             .split_whitespace()
@@ -17,12 +17,12 @@ impl NativeApp {
 
     /// 解析一批 JSON，得到待确认的预览。解析是 CPU 活，放 spawn_blocking。
     pub(crate) async fn parse_bundle(
-        core: Arc<xarch::App>,
+        core: Arc<App>,
         label: String,
         raw: Option<String>,
         text: String,
     ) -> ImportResult {
-        let posts = tokio::task::spawn_blocking(move || xarch::model::parse_text(&text))
+        let posts = tokio::task::spawn_blocking(move || crate::core::parse_text(&text))
             .await
             .map_err(|e| format!("解析任务异常：{e}"))??;
         let (added, in_store) = {
@@ -67,7 +67,7 @@ impl NativeApp {
     /// 扫描候选 JSON：桌面看下载目录，Android 看应用私有 files 目录。
     pub(crate) fn scan_candidates(&mut self) {
         #[cfg(target_os = "android")]
-        let dir = xarch::android_thumb::files_dir()
+        let dir = crate::core::android::files_dir()
             .unwrap_or_else(|| self.core.downloads.clone());
         #[cfg(not(target_os = "android"))]
         let dir = self.core.downloads.clone();
@@ -137,7 +137,7 @@ impl NativeApp {
     pub(crate) fn start_fetch(&mut self) {
         // 原文先拿出来，解析成功就 drop —— 令牌不留在 UI 状态里
         let curl = std::mem::take(&mut self.import.curl);
-        let spec = match xarch::xapi::parse_input(&curl, xarch::config::cached_spec().as_ref()) {
+        let spec = match crate::core::parse_input(&curl, crate::core::cached_spec().as_ref()) {
             Ok(s) => s,
             Err(e) => {
                 self.import.phase = ImportPhase::Error(e);
@@ -151,7 +151,7 @@ impl NativeApp {
                 self.import.phase = ImportPhase::Error("正在抓取中，稍等".into());
                 return;
             }
-            *s = xarch::xapi::Sync {
+            *s = Sync {
                 running: true,
                 msg: "连接接口…".into(),
                 ..Default::default()
@@ -164,9 +164,9 @@ impl NativeApp {
         let core = self.core.clone();
         self.rt.spawn(async move {
             let res: ImportResult = async {
-                let posts = xarch::xapi::fetch_all(&core.client, &spec, core.sync.clone()).await?;
+                let posts = crate::core::fetch_all(&core, &spec).await?;
                 // save_spec 只存 path/variables/features，不含 auth_token / ct0
-                xarch::config::save_spec(&spec);
+                crate::core::save_spec(&spec);
                 let (added, in_store) = {
                     let s = core.store.read().await;
                     (
@@ -215,7 +215,7 @@ impl NativeApp {
         self.import.phase = ImportPhase::Writing;
         let outcome = self.rt.block_on(async {
             let mut s = self.core.store.write().await;
-            let r = s.merge(posts, &xarch::util::now_stamp());
+            let r = s.merge(posts, &crate::core::now_stamp());
             // 与 Web 版一致：只有真新增才留备份，重复导入不反复占磁盘
             if r.0 > 0 {
                 if let Some(raw) = raw {
@@ -320,7 +320,7 @@ impl NativeApp {
         self.rt.spawn(async move {
             let res: ImportResult = async {
                 let joined = tokio::task::spawn_blocking(move || -> std::io::Result<ImportBundle> {
-                use xarch::archive::{ArchiveReader, ReadOptions};
+                use crate::core::{ArchiveReader, ReadOptions};
                 let f = std::fs::File::open(&path)?;
                 let pw = if password.is_empty() {
                     None
@@ -376,7 +376,7 @@ impl NativeApp {
         self.rt.spawn(async move {
             let read_res = async {
                 let joined = tokio::task::spawn_blocking(move || -> std::io::Result<ImportBundle> {
-                use xarch::archive::{ArchiveReader, EntryIndex, ReadOptions, KIND_INDEX, KIND_META};
+                use crate::core::{ArchiveReader, EntryIndex, ReadOptions, KIND_INDEX, KIND_META};
                 let f = std::fs::File::open(&path)?;
                 let pw = if password.is_empty() {
                     None
@@ -454,7 +454,7 @@ impl NativeApp {
             let res = match read_res {
                 Ok(b) => {
                     let mut s = core.store.write().await;
-                    let r = s.merge(b.posts.clone(), &xarch::util::now_stamp());
+                    let r = s.merge(b.posts.clone(), &crate::core::now_stamp());
                     s.save()
                         .map(|_| ImportBundle {
                             added: r.0,

@@ -10,26 +10,26 @@ use crate::prelude::*;
 #[cfg(target_os = "android")]
 fn android_setup() {
     let ctx = ndk_context::android_context();
-    let ok = xarch::android_thumb::install(ctx.vm().cast(), ctx.context());
-    xarch::util::log(if ok {
+    let ok = crate::core::android::install(ctx.vm().cast(), ctx.context());
+    crate::core::log(if ok {
         "Android 抽帧桥已就绪"
     } else {
         "Android 抽帧桥初始化失败，视频封面将退回占位"
     });
     // Android 上 exe 所在目录只读，存档根目录换成应用私有目录
-    match xarch::android_thumb::files_dir() {
+    match crate::core::android::files_dir() {
         Some(dir) => {
             let root = dir.join("x-likes");
-            xarch::config::set_runtime_root(root.clone());
-            xarch::util::log(&format!("Android 存档目录：{}", root.display()));
+            crate::core::android::set_runtime_root(root.clone());
+            crate::core::log(&format!("Android 存档目录：{}", root.display()));
         }
-        None => xarch::util::log("取不到应用私有目录，存档将失败"),
+        None => crate::core::log("取不到应用私有目录，存档将失败"),
     }
 }
 
 pub(crate) struct NativeApp {
     /// 核心库句柄（缩略图 worker 也在用它）
-    pub(crate) core: Arc<xarch::App>,
+    pub(crate) core: Arc<App>,
     /// 缩略图缓存 + 后台解码
     pub(crate) thumbs: thumbs::Thumbs,
     /// 下载 worker 跑在这个 runtime 上，必须和窗口同寿命
@@ -51,7 +51,7 @@ pub(crate) struct NativeApp {
     /// 这样窄屏、宽屏、带侧栏详情三种形态下按钮都不会跑偏。
     pub(crate) content: egui::Rect,
     /// 下载队列的快照，每帧刷新（队列只保留未完成的任务，量很小）
-    pub(crate) jobs: Vec<xarch::queue::Job>,
+    pub(crate) jobs: Vec<Job>,
     /// 导入页状态（来源、预览、异步结果）
     pub(crate) import: ImportUi,
     /// 导出页状态（范围、密码、进度、异步结果）
@@ -64,12 +64,12 @@ impl NativeApp {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::install_fonts(&cc.egui_ctx);
 
-        // Android：把 JavaVM / Activity 交给核心库，抽帧走系统解码器（见 xarch::android_thumb）
+        // Android：把 JavaVM / Activity 交给核心库，抽帧走系统解码器（见 core::android）
         #[cfg(target_os = "android")]
         android_setup();
 
         if let Some(p) = root_arg() {
-            xarch::config::set_root(&p);
+            crate::core::set_root(&p);
         }
 
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -77,7 +77,7 @@ impl NativeApp {
             .enable_all()
             .build()
             .expect("tokio runtime");
-        let (core, warning) = rt.block_on(async { xarch::App::open(xarch::config::root()) });
+        let (core, warning) = rt.block_on(async { crate::core::open(crate::core::root()) });
         let thumbs = thumbs::Thumbs::spawn(&cc.egui_ctx, core.clone(), 2);
         let mut st = rt.block_on(UiState::load(&core));
         st.notice = warning;
@@ -145,7 +145,7 @@ impl NativeApp {
                 .map(|r| r.id.clone())
                 .collect();
             let n = core.queue.enqueue(&ids);
-            xarch::util::log(&format!("[--enqueue] 加入 {n} 条"));
+            crate::core::log(&format!("[--enqueue] 加入 {n} 条"));
         }
 
         let mut app = Self {
@@ -275,7 +275,7 @@ impl NativeApp {
         self.jobs
             .iter()
             .filter(|j| {
-                j.status == xarch::queue::QUEUED || j.status == xarch::queue::RUNNING
+                JobState::of(&j.status).is_busy()
             })
             .count()
     }
@@ -342,7 +342,7 @@ impl eframe::App for NativeApp {
         // 一次静态 JNI 调用，代价可忽略；取不到时保留上一次的值。
         #[cfg(target_os = "android")]
         {
-            if let Some((top, bottom)) = xarch::android_thumb::system_bars_px() {
+            if let Some((top, bottom)) = crate::core::android::system_bars_px() {
                 let ppp = ctx.pixels_per_point().max(0.5);
                 let next = (top / ppp, bottom / ppp);
                 if (next.0 - self.insets.0).abs() > 0.5 || (next.1 - self.insets.1).abs() > 0.5 {
@@ -420,7 +420,7 @@ impl NativeApp {
     ///
     /// 存在的理由很具体：失效的判定依据换过一次（原先按 403，现在只认 404），
     /// 早先被误标的帖子得有个能自己恢复的出口。清标记后它们回到「未下载」，
-    /// 下成功了索引里的 `gone` 也会被 [`xarch::queue`] 顺手置回 false。
+    /// 下成功了索引里的 `gone` 也会被核心库的队列顺手置回 false。
     pub(crate) fn recheck_gone(&mut self) {
         let ids: Vec<String> = self
             .st
@@ -456,13 +456,13 @@ impl NativeApp {
             }
             if changed > 0 {
                 if let Err(e) = s.save() {
-                    xarch::util::log(&format!("清除失效标记失败：{e}"));
+                    crate::core::log(&format!("清除失效标记失败：{e}"));
                 }
             }
         });
 
         let n = self.core.queue.enqueue(&ids);
         self.say(format!("已重查 {n} 条：能下就下，下不到就留在未下载"));
-        xarch::util::log(&format!("重查失效：{n} 条已入队"));
+        crate::core::log(&format!("重查失效：{n} 条已入队"));
     }
 }

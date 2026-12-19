@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use xarch::model::Post;
+use crate::core::Post;
 
 /// 当前页面。窄屏时详情是整页；宽屏时详情是右侧面板，但状态是同一个。
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,25 +65,8 @@ impl Page {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Filter {
-    All,
-    Pending,
-    Archived,
-    /// 媒体在 X 那边已经下架（下载时 403）的帖子
-    Gone,
-}
-
-impl Filter {
-    pub fn label(self) -> &'static str {
-        match self {
-            Filter::All => "全部",
-            Filter::Pending => "未下载",
-            Filter::Archived => "已存档",
-            Filter::Gone => "已失效",
-        }
-    }
-}
+// Filter / BadgeKind 由核心库统一定义，两端共用；这里只 re-export。
+pub(crate) use crate::core::{BadgeKind, Filter, PostState};
 
 /// 一张卡片需要的全部信息。刻意不含 `Post` 本体：列表里不需要媒体直链。
 pub struct Row {
@@ -119,28 +102,23 @@ pub struct Row {
 }
 
 impl Row {
+    /// 用核心库的统一规则现算状态（判定只有几次比较，开销可忽略）。
+    pub fn state(&self) -> PostState {
+        PostState::of(self.media, self.dl, self.md, self.gone)
+    }
+
     pub fn archived(&self) -> bool {
-        self.media > 0 && self.dl >= self.media && self.md
+        self.state().is_archived()
     }
 
     /// 还值得下吗：失效的帖子重试多少次都是 403。
     pub fn downloadable(&self) -> bool {
-        self.media > 0 && !self.gone && !self.archived()
+        self.state().is_downloadable()
     }
 
     /// 卡片右上角的徽章：已存档 / 未下载 / 纯文字
     pub fn badge(&self) -> (&'static str, BadgeKind) {
-        if self.gone {
-            ("已失效", BadgeKind::Err)
-        } else if self.media == 0 {
-            ("纯文字", BadgeKind::Neutral)
-        } else if self.archived() {
-            ("已存档", BadgeKind::Ok)
-        } else if self.dl > 0 {
-            ("部分", BadgeKind::Warn)
-        } else {
-            ("未下载", BadgeKind::Neutral)
-        }
+        self.state().badge()
     }
 
     pub fn size_text(&self) -> String {
@@ -152,15 +130,6 @@ impl Row {
             format!("{} KB", (self.bytes / 1024).max(1))
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BadgeKind {
-    Ok,
-    Warn,
-    Neutral,
-    /// 失效：媒体已下架，红色
-    Err,
 }
 
 pub struct Author {
@@ -270,7 +239,7 @@ pub struct UiState {
 }
 
 impl UiState {
-    pub async fn load(core: &xarch::App) -> Self {
+    pub async fn load(core: &crate::core::App) -> Self {
         let (root, rows) = {
             let s = core.store.read().await;
             let rows = s
