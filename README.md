@@ -12,7 +12,8 @@ x-post-core (crate "xarch")      ← 核心：模型/索引/下载队列/抓图/
    └── x-archive-native (bin)     ← 本 crate：eframe 窗口
 ```
 
-业务规则只写在 `x-post-core`（lib 名 `xarch`）里，两端都通过路径依赖引用它。
+业务规则只写在 `x-post-core`（lib 名 `xarch`，已发布到 crates.io）里，
+两端都通过 `xarch = { package = "x-post-core", version = "0.1" }` 按版本依赖引用它。
 本 crate 不出现「什么算已存档」「失败怎么重试」这类判断——否则两个前端迟早跑偏。
 所有 `xarch::` 调用都收口在 `src/core.rs` 适配层，其它模块只认 `crate::core::*`；
 换核心库或改函数签名只动这一处。

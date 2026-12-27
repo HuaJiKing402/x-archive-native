@@ -17,7 +17,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 serde_json = "1.0"
 # 业务核心在独立的 x-post-core（lib 名 xarch），源码侧无需改动；
 # native 不再依赖 web 的 axum/tower，依赖树更干净。
-xarch = { package = "x-post-core", path = "../x-post-core" }
+xarch = { package = "x-post-core", version = "0.1" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "fs"] }
 
 # 桌面：系统文件对话框（导入 JSON）
