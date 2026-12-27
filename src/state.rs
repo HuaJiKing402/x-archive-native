@@ -205,7 +205,11 @@ pub struct Rec {
     /// 候选行下标，按分数降序，最多 [`REC_POOL`] 条。
     /// 「换一批」直接轮转这个列表，不用再记偏移。
     pub picks: Vec<usize>,
+    /// 需要重算：库重读之后行下标可能整体变了，必须重算。
     dirty: bool,
+    /// 推荐页里点开过帖子：信号先攒着，等「换一批」再应用。
+    /// 这样从详情返回时当前这一屏保持原样，不会一进一出就换一屏。
+    pending: bool,
 }
 
 /// 候选池大小：够「换一批」转几圈，又不至于把冷门内容也排进来。
@@ -416,6 +420,15 @@ impl UiState {
         }
     }
 
+    /// 当前屏幕上是否正显示推荐页。
+    ///
+    /// 除了推荐页本身，宽屏从推荐点开的详情也保留推荐页在左侧——详情只是右侧面板，
+    /// 左侧不该掉回列表。窄屏详情是整页，不算。
+    pub fn recs_in_view(&self, wide: bool) -> bool {
+        self.page == Page::Recs
+            || (wide && matches!(self.page, Page::Detail(_)) && self.detail_from == Page::Recs)
+    }
+
     /// 当前筛选 + 搜索命中的行下标（保持排序）。
     pub fn visible(&self) -> Vec<usize> {
         let q = self.q.trim().to_lowercase();
@@ -445,7 +458,25 @@ impl UiState {
     // 三个信号，按重要性排：点开过谁的帖子（亲密度）> 时间新鲜 > 互动热度。
 
     /// 记下「这条被打开过」：标记已看、给作者加亲密度、让候选下次重算。
+    ///
+    /// 从列表点开时置 `dirty`：下次进推荐页会按新信号重算，看过的直接排除。
+    /// 从推荐页点开走 [`observe_from_recs`](Self::observe_from_recs)，当前这一屏不重算。
     pub fn observe(&mut self, i: usize) {
+        self.record_view(i);
+        self.rec.dirty = true;
+    }
+
+    /// 从推荐页点开一条：只记浏览信号，不动当前候选。
+    ///
+    /// 从详情返回推荐页时整屏必须保持原样（内容、顺序、滚动位置都不变），
+    /// 否则点开一条再退出来就换了一屏；新信号等「换一批」或库重读时再生效。
+    pub fn observe_from_recs(&mut self, i: usize) {
+        self.record_view(i);
+        self.rec.pending = true;
+    }
+
+    /// 只记信号，不决定当前候选要不要重算。
+    fn record_view(&mut self, i: usize) {
         let Some(r) = self.rows.get(i) else {
             return;
         };
@@ -454,7 +485,6 @@ impl UiState {
             self.rec.seen.insert(id);
             *self.rec.affinity.entry(sn).or_insert(0.0) += 1.0;
         }
-        self.rec.dirty = true;
     }
 
     /// 从作者页点进某人的列表：比「点开一条帖子」更强的兴趣信号。
@@ -464,6 +494,8 @@ impl UiState {
     }
 
     /// 重算候选（仅在脏标记置位时真的计算）。
+    ///
+    /// 推荐页里点开帖子只置 `pending`，不会触发这里——从详情返回时候选必须原样不动。
     pub fn refresh_recs(&mut self) {
         if !self.rec.dirty {
             // 队列在后台把某条标成失效时，dirty 不会变（那是下载线程干的事），
@@ -478,16 +510,23 @@ impl UiState {
             }
         }
         self.rec.dirty = false;
+        self.rec.pending = false;
 
         let now = chrono::Utc::now().timestamp() as f64;
         self.rec.picks = pick_recs(&self.rows, &self.rec.seen, &self.rec.affinity, now);
     }
 
-    /// 换一批：候选整体左旋三条。
+    /// 换一批：有新浏览信号时先按最新信号重算（看过的被排除、亲密度生效），
+    /// 再把候选整体左旋三条；没有新信号时只轮转，不重新打分。
     ///
-    /// 不重新打分——分数没变，重算也只会得到同一个顺序（那是「刷新」不是「换一批」）。
-    /// 轮转把后面的候选提到最前，配合每作者最多一条的去重，看起来就是一屏新的。
+    /// 不重算的理由：分数没变，重算也只会得到同一个顺序（那是「刷新」不是「换一批」）。
     pub fn shuffle_recs(&mut self) {
+        if self.rec.pending || self.rec.dirty {
+            self.rec.dirty = false;
+            self.rec.pending = false;
+            let now = chrono::Utc::now().timestamp() as f64;
+            self.rec.picks = pick_recs(&self.rows, &self.rec.seen, &self.rec.affinity, now);
+        }
         if self.rec.picks.len() > 3 {
             self.rec.picks.rotate_left(3);
         }
@@ -804,6 +843,105 @@ mod tests {
         chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
             .unwrap()
             .timestamp() as f64
+    }
+
+    /// 带 8 条已存档帖子的推荐页状态：作者各不相同、热度递减，候选顺序就是行序。
+    fn rec_state() -> UiState {
+        let rows = (0..8)
+            .map(|i| {
+                row(
+                    &format!("p{i}"),
+                    &format!("author{i}"),
+                    "2026-11-30T00:00:00Z",
+                    1,
+                    100 - i as u64,
+                )
+            })
+            .collect();
+        let mut st = UiState {
+            rows,
+            authors: Vec::new(),
+            author_sort: AuthorSort::Alpha,
+            counts: [0; 4],
+            stats: Stats::default(),
+            rec: Rec::default(),
+            root: String::new(),
+            q: String::new(),
+            filter: Filter::All,
+            page: Page::Recs,
+            detail_from: Page::Recs,
+            selected: None,
+            notice: None,
+            toast: None,
+        };
+        // 与正常加载一致：recount 置 dirty，首次 refresh 才会算出候选
+        st.recount();
+        st
+    }
+
+    #[test]
+    fn recs_stays_on_screen_under_wide_detail() {
+        let mut st = rec_state();
+        assert!(st.recs_in_view(true), "推荐页本身要显示推荐");
+        assert!(st.recs_in_view(false));
+
+        st.page = Page::Detail(0);
+        st.detail_from = Page::Recs;
+        assert!(st.recs_in_view(true), "宽屏从推荐点开详情时，左侧仍是推荐页");
+        assert!(!st.recs_in_view(false), "窄屏详情是整页，不算推荐页");
+
+        st.detail_from = Page::Library;
+        assert!(!st.recs_in_view(true), "从列表点开的详情，左侧仍是列表");
+    }
+
+    #[test]
+    fn opening_a_rec_post_keeps_the_batch_on_return() {
+        let mut st = rec_state();
+        st.refresh_recs();
+        let before = st.rec.picks.clone();
+        assert!(before.len() > 3);
+        let clicked = before[0];
+
+        // 推荐页点开 → 退回来：refresh_recs 不能把这一屏重排
+        st.observe_from_recs(clicked);
+        st.refresh_recs();
+        assert_eq!(st.rec.picks, before, "从详情返回推荐页时，候选不该刷新");
+    }
+
+    #[test]
+    fn shuffle_applies_seen_from_recs() {
+        let mut st = rec_state();
+        st.refresh_recs();
+        let before = st.rec.picks.clone();
+        let clicked = before[0];
+
+        st.observe_from_recs(clicked);
+        st.shuffle_recs();
+        assert!(!st.rec.picks.contains(&clicked), "换一批时已看过的帖子该被排除");
+        // 重算后剩 7 条（p1..p7），再左旋 3：p4 打头
+        assert_eq!(st.rec.picks[0], 4);
+        assert_eq!(st.rec.picks.len(), 7);
+    }
+
+    #[test]
+    fn shuffle_without_new_signals_only_rotates() {
+        let mut st = rec_state();
+        st.refresh_recs();
+        let before = st.rec.picks.clone();
+        st.shuffle_recs();
+        let mut expect = before.clone();
+        expect.rotate_left(3);
+        assert_eq!(st.rec.picks, expect, "没有新信号时「换一批」只轮转，不重排");
+    }
+
+    #[test]
+    fn viewing_from_library_still_refreshes_the_next_batch() {
+        let mut st = rec_state();
+        st.refresh_recs();
+        let viewed = st.rec.picks[0];
+        st.observe(viewed);
+        st.refresh_recs();
+        assert!(!st.rec.picks.contains(&viewed), "列表里看过的帖子，再进推荐页该被排除");
     }
 
     #[test]

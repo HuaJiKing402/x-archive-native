@@ -1,6 +1,6 @@
 //! 应用状态与主循环。
 //!
-//! 这里只放 `NativeApp` 本身、构造与 `eframe::App::update`；顶栏 / 侧栏 / 导航这些
+//! 这里只放 `NativeApp` 本身、构造与 `eframe::App::update`；顶栏 / 筛选胶囊 / 导航这些
 //! 界面构件在 `chrome`，导入导出这类跨线程的活儿各自在 `import` / `export`，
 //! 命令行与截图回归参数在 `args`。给 `NativeApp` 挂方法的 impl 分散在这些模块里，
 //! 所以字段一律 `pub(crate)`。
@@ -47,8 +47,8 @@ pub(crate) struct NativeApp {
     /// 系统栏安全区（逻辑点）：(顶部, 底部)。桌面上恒为 0；
     /// Android 上要等首帧之后 WindowInsets 才分发下来，所以每帧问、拿到非零就缓存。
     pub(crate) insets: (f32, f32),
-    /// 内容区（窗口去掉侧栏 / 详情面板之后的那块）。悬浮导航以它为居中基准，
-    /// 这样窄屏、宽屏、带侧栏详情三种形态下按钮都不会跑偏。
+    /// 内容区（窗口去掉右侧详情面板之后的那块）。悬浮导航以它为居中基准，
+    /// 这样窄屏、宽屏、带详情面板三种形态下按钮都不会跑偏。
     pub(crate) content: egui::Rect,
     /// 下载队列的快照，每帧刷新（队列只保留未完成的任务，量很小）
     pub(crate) jobs: Vec<Job>,
@@ -288,9 +288,9 @@ impl NativeApp {
         self.st.authors = fresh.authors;
         self.st.root = fresh.root;
         self.st.recount();
-        // 下标会随重排失效，详情页退回列表最安全
-        if let Page::Detail(_) = self.st.page {
-            self.st.page = Page::Library;
+        // 下标可能随重排失效，详情页退回它的来路（列表或推荐），不要一律回列表
+        if matches!(self.st.page, Page::Detail(_)) {
+            self.st.page = self.st.detail_from;
         }
         self.st.selected = None;
     }
@@ -384,24 +384,26 @@ impl eframe::App for NativeApp {
             _ => {}
         }
 
-        // 窄屏（手机 / 小窗口）走触摸优先的形态：单行胶囊筛选 + 悬浮导航 + 整页详情
+        // 窄屏（手机 / 小窗口）走触摸优先的形态：整页详情；宽屏详情挂在右侧面板
         let compact = ctx.screen_rect().width() < 760.0;
         self.top_bar(ctx, &t, compact);
         let on_list = matches!(self.st.page, Page::Library);
-        if compact && on_list {
+        // 筛选胶囊：手机在列表页显示；宽屏列表与右侧详情面板共用（详情面板是叠加的，
+        // 列表还在下面，筛选项不该随点开详情一起消失）。从推荐点开的详情左侧是推荐页，
+        // 推荐不参与筛选，所以不显示。不再有宽屏左侧栏。
+        let filterable = on_list
+            || (!compact
+                && matches!(self.st.page, Page::Detail(_))
+                && self.st.detail_from != Page::Recs);
+        if filterable {
             self.chips_row(ctx, &t);
         }
         // 详情是整页（仅窄屏），此时不留导航；宽屏详情挂在右侧，导航照常
         let nav = !(compact && matches!(self.st.page, Page::Detail(_)));
         if !compact {
-            // 筛选侧栏只属于列表（和它的详情）：在推荐、设置这些页上它一个控件都点不动，
-            // 留着只会让人以为推荐也能按「未下载」筛
-            if matches!(self.st.page, Page::Library | Page::Detail(_)) {
-                self.side_bar(ctx, &t);
-            }
             self.detail_side(ctx, &t);
         }
-        // 侧栏 / 详情面板都排完之后的剩余区域就是「内容区」，导航以它为居中基准
+        // 顶栏 / 筛选 / 详情面板都排完之后的剩余区域就是「内容区」，导航以它为居中基准
         let content = ctx.available_rect();
         self.content = content;
         // 胶囊导航浮在内容之上，列表要给它留出底部空间，否则最后一行永远被压着

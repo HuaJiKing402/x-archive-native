@@ -62,9 +62,42 @@ impl NativeApp {
     }
 }
 
-/// 把文件交给系统默认播放器。
+/// 把文件交给系统默认播放器；默认关联打不开时退回已安装的桌面播放器。
+///
+/// 为什么要有退路：本机 `.mp4` 的默认关联是 UWP「媒体播放器」
+/// （`AppXqj98…` / Microsoft.ZuneMusic），在受限会话里 `ShellExecuteW` 直接返回
+/// 5（拒绝访问），用户看到的就是「系统播放器打不开」。VLC 这类 Win32 播放器
+/// 不经过 UWP 激活，直接 `Command::spawn` 带文件路径最稳。
 #[cfg(target_os = "windows")]
 pub fn open(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("视频文件不存在：{}", path.display()));
+    }
+    // 先走系统默认关联：用户自己设了什么默认播放器就用什么
+    let shell_err = match shell_open(path) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    let Some((exe, extra)) = find_desktop_player() else {
+        return Err(format!(
+            "{shell_err}；也没找到可用的桌面播放器（VLC / PotPlayer / mpv / MPC-HC）"
+        ));
+    };
+    crate::core::log(&format!(
+        "默认关联打不开（{shell_err}），改用桌面播放器：{}",
+        exe.display()
+    ));
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args(extra);
+    cmd.arg(path);
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{shell_err}；改用 {} 也失败：{e}", exe.display()))
+}
+
+/// 走系统默认关联打开。
+#[cfg(target_os = "windows")]
+fn shell_open(path: &Path) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -87,13 +120,131 @@ pub fn open(path: &Path) -> Result<(), String> {
             SW_SHOWNORMAL,
         )
     };
-    // 返回值 > 32 才算成功，小于等于 32 是错误码（0 = 内存不足，2 = 找不到文件…）
+    // 返回值 > 32 才算成功，小于等于 32 是错误码（0 = 内存不足，2 = 找不到文件，
+    // 5 = 拒绝访问，31 = 没有关联…）
     let code = ret as isize;
     if code > 32 {
         Ok(())
     } else {
         Err(format!("系统播放器打不开（ShellExecute 返回 {code}）"))
     }
+}
+
+/// 桌面播放器候选：可执行文件名、附加参数、常见安装位置（相对 Program Files）。
+///
+/// 顺序按「格式覆盖 + 稳定性」排：VLC 最稳；PotPlayer / mpv / MPC-HC 次之。
+#[cfg(target_os = "windows")]
+const DESKTOP_PLAYERS: &[(&str, &[&str], &[&str])] = &[
+    (
+        "vlc.exe",
+        &["--no-qt-updates-notif"],
+        &["VideoLAN\\VLC\\vlc.exe"],
+    ),
+    (
+        "PotPlayerMini64.exe",
+        &[],
+        &["DAUM\\PotPlayer\\PotPlayerMini64.exe"],
+    ),
+    (
+        "PotPlayerMini.exe",
+        &[],
+        &["DAUM\\PotPlayer\\PotPlayerMini.exe"],
+    ),
+    ("mpv.exe", &[], &["mpv\\mpv.exe"]),
+    ("mpc-hc64.exe", &[], &["MPC-HC\\mpc-hc64.exe"]),
+    ("mpc-hc.exe", &[], &["MPC-HC\\mpc-hc.exe"]),
+    (
+        "ffplay.exe",
+        &["-loglevel", "error"],
+        &["ffmpeg\\bin\\ffplay.exe"],
+    ),
+];
+
+/// 找第一个装了的桌面播放器。
+#[cfg(target_os = "windows")]
+fn find_desktop_player() -> Option<(PathBuf, &'static [&'static str])> {
+    let dirs = program_dirs();
+    for &(exe, args, rels) in DESKTOP_PLAYERS {
+        // 安装器登记的 App Paths：VLC 装在 D 盘等非默认目录时靠它
+        if let Some(p) = app_paths(exe) {
+            return Some((p, args));
+        }
+        for base in &dirs {
+            for &rel in rels {
+                let p = base.join(rel);
+                if p.is_file() {
+                    return Some((p, args));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `Program Files` / `Program Files (x86)`：App Paths 没登记（便携版）时的兜底。
+#[cfg(target_os = "windows")]
+fn program_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for var in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
+        if let Ok(v) = std::env::var(var) {
+            let p = PathBuf::from(v);
+            if p.is_dir() && !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+    }
+    dirs
+}
+
+/// 读 `App Paths\<exe>` 的默认值：HKLM（32/64 位视图）与 HKCU，返回第一个存在的文件。
+#[cfg(target_os = "windows")]
+fn app_paths(exe: &str) -> Option<PathBuf> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    let sub = format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{exe}");
+    let wow = format!("SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{exe}");
+    for (root, key) in [
+        (HKEY_LOCAL_MACHINE, sub.as_str()),
+        (HKEY_CURRENT_USER, sub.as_str()),
+        (HKEY_LOCAL_MACHINE, wow.as_str()),
+    ] {
+        if let Some(p) = reg_default(root, key) {
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// 读注册表某个键的默认字符串值；键不存在 / 读失败返回 `None`。
+#[cfg(target_os = "windows")]
+fn reg_default(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    subkey: &str,
+) -> Option<PathBuf> {
+    use windows_sys::Win32::System::Registry::{RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW};
+    let sub: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut buf = [0u16; 1024];
+    let mut bytes = (buf.len() * std::mem::size_of::<u16>()) as u32;
+    // lpvalue = null 读默认值；不传 RRF_NOEXPAND，REG_EXPAND_SZ 由系统展开环境变量
+    let rc = unsafe {
+        RegGetValueW(
+            root,
+            sub.as_ptr(),
+            std::ptr::null(),
+            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if rc != 0 || bytes == 0 {
+        return None;
+    }
+    let n = (bytes as usize / 2).saturating_sub(1).min(buf.len());
+    let s = String::from_utf16_lossy(&buf[..n]);
+    let s = s.trim().trim_matches('"').trim();
+    (!s.is_empty()).then(|| PathBuf::from(s))
 }
 
 #[cfg(target_os = "macos")]
@@ -163,5 +314,14 @@ mod tests {
     fn missing_file_is_an_error() {
         let err = super::open(std::path::Path::new("C:/__x_archive_no_such_dir__/x.mp4"));
         assert!(err.is_err(), "不存在的文件不该被当成打开成功");
+    }
+
+    /// 能找到的桌面播放器必须是真的存在的文件；没有装播放器时允许找不到。
+    #[cfg(windows)]
+    #[test]
+    fn discovered_player_is_an_existing_file() {
+        if let Some((p, _)) = super::find_desktop_player() {
+            assert!(p.is_file(), "探测到的播放器路径不存在：{}", p.display());
+        }
     }
 }

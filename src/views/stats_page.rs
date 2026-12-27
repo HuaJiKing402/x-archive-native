@@ -11,12 +11,21 @@ use super::widgets::*;
 /// 一行「标签 + 数值 + 横条」的高度。
 const BAR_ROW: f32 = 40.0;
 
-pub fn stats_page(ui: &mut egui::Ui, st: &UiState, t: &Tokens, bottom_pad: f32) {
+pub fn stats_page(
+    ui: &mut egui::Ui,
+    st: &UiState,
+    t: &Tokens,
+    bottom_pad: f32,
+    scroll_to: Option<f32>,
+) {
     let s = &st.stats;
-    egui::ScrollArea::vertical()
+    let mut area = egui::ScrollArea::vertical()
         .id_salt("stats")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .auto_shrink([false, false]);
+    if let Some(off) = scroll_to {
+        area = area.vertical_scroll_offset(off); // 仅截图回归用
+    }
+    area.show(ui, |ui| {
             ui.add_space(8.0);
 
             if s.posts == 0 {
@@ -212,14 +221,33 @@ pub fn stats_page(ui: &mut egui::Ui, st: &UiState, t: &Tokens, bottom_pad: f32) 
             ];
             card_group(ui, t, "stats-rec", &rec);
             ui.add_space(6.0);
-            ui.label(
-                RichText::new("只看本次运行内的浏览，关掉应用即清空；不写任何记录。")
-                    .size(11.0)
-                    .color(t.sub.gamma_multiply(0.8)),
+            footnote(
+                ui,
+                t,
+                "只看本次运行内的浏览，关掉应用即清空；不写任何记录。",
             );
 
             ui.add_space(bottom_pad + 10.0);
         });
+}
+
+/// 卡片下的小字说明：跟版心（`PANE_W`）左缘对齐，窄屏/长句按版心宽度折行。
+///
+/// 不能直接 `ui.label`：那会贴在内容区最左边，宽屏下和居中的卡片完全脱节。
+fn footnote(ui: &mut egui::Ui, t: &Tokens, text: &str) {
+    let avail = ui.available_width();
+    let w = PANE_W.min(avail);
+    let pad = ((avail - w) * 0.5).max(0.0);
+    let color = t.sub.gamma_multiply(0.8);
+    let gal = ui.painter().layout(
+        text.to_string(),
+        FontId::proportional(11.0),
+        color,
+        (w - 8.0).max(60.0),
+    );
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail, gal.size().y + 2.0), Sense::hover());
+    ui.painter()
+        .galley(egui::pos2(rect.left() + pad + 4.0, rect.top()), gal, color);
 }
 
 /// 小节标题：卡片上方的小字，左边缘和卡片文字对齐。

@@ -8,7 +8,7 @@ pub(crate) const GAP: f32 = 10.0; // 列间距
 
 pub(crate) const ROW_GAP: f32 = 16.0; // 同一列内卡片之间的距离
 
-pub(crate) const COL_MIN: f32 = 200.0; // 最小列宽，决定列数（1180 宽 → 4 列，390 宽 → 2 列）
+pub(crate) const COL_MIN: f32 = 200.0; // 最小列宽，决定列数（1180 宽 → 5 列，390 宽 → 2 列；再宽最多 7 列）
 
 pub(crate) const IMG_MAX_H: f32 = 420.0; // 单张图的高度上限，免得一张竖图吃掉两屏
 
@@ -79,7 +79,7 @@ pub(crate) fn grid(
     // 注意：这里不能用 `available_width()`。窄屏下它返回 400，而实际可用区
     // 只有 370（max_rect 10..380）——按 400 排布会让最右一列被屏幕裁掉。
     let avail = ui.max_rect().width().min(ui.available_width()).max(120.0);
-    let cols = (((avail + GAP) / (COL_MIN + GAP)).floor() as usize).clamp(2, 5);
+    let cols = (((avail + GAP) / (COL_MIN + GAP)).floor() as usize).clamp(2, 7);
     let col_w = (avail - GAP * (cols as f32 - 1.0)) / cols as f32;
     // 排布：每张放进当前最矮的那一列。1142 条也就是几千次比较，
     // 纯算术、不碰磁盘，不需要缓存。

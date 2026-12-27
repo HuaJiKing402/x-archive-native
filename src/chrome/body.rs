@@ -50,11 +50,31 @@ impl NativeApp {
                         return;
                     }
                 }
+                // 推荐页：宽屏从推荐点开详情时左侧也继续画推荐页（详情在右侧面板），
+                // 否则通用的瀑布流分支会把左侧换成列表，一点开就「跳回列表」。
+                if self.st.recs_in_view(!compact) {
+                    self.st.refresh_recs();
+                    let hit = views::recs_page(ui, &self.st, t, &mut self.thumbs, bottom_pad);
+                    match hit {
+                        Some(views::RecHit::Open(i)) => {
+                            self.st.observe_from_recs(i);
+                            self.st.detail_from = Page::Recs;
+                            self.st.selected = Some(i);
+                            self.st.page = Page::Detail(i);
+                        }
+                        Some(views::RecHit::Shuffle) => {
+                            self.st.shuffle_recs();
+                            ctx.request_repaint();
+                        }
+                        None => {}
+                    }
+                    return;
+                }
                 // 三个根页面各自占满内容区，互不叠加
                 match self.st.page {
                     Page::Authors => {
                         if let Some(sn) = views::authors_page(ui, &mut self.st, t, bottom_pad) {
-                            // 点作者 = 回到列表并按他过滤，和侧栏「作者」的行为一致
+                            // 点作者 = 回到列表并按他过滤
                             self.st.observe_author(&sn);
                             self.st.q = sn;
                             self.st.filter = Filter::All;
@@ -146,26 +166,7 @@ impl NativeApp {
                         return;
                     }
                     Page::Stats => {
-                        views::stats_page(ui, &self.st, t, bottom_pad);
-                        return;
-                    }
-                    Page::Recs => {
-                        // 候选是惰性算的：只有「看过的帖子变了」或「库重读过」才算一次
-                        self.st.refresh_recs();
-                        let hit = views::recs_page(ui, &self.st, t, &mut self.thumbs, bottom_pad);
-                        match hit {
-                            Some(views::RecHit::Open(i)) => {
-                                self.st.observe(i);
-                                self.st.detail_from = Page::Recs;
-                                self.st.selected = Some(i);
-                                self.st.page = Page::Detail(i);
-                            }
-                            Some(views::RecHit::Shuffle) => {
-                                self.st.shuffle_recs();
-                                ctx.request_repaint();
-                            }
-                            None => {}
-                        }
+                        views::stats_page(ui, &self.st, t, bottom_pad, self.scroll_to);
                         return;
                     }
                     _ => {}

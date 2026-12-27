@@ -13,3 +13,6 @@
 /android/.gradle/
 /android/build/
 /android/local.properties
+
+# 构建日志
+build-release.log

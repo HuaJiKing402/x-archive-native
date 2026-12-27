@@ -1,4 +1,4 @@
-//! 顶栏与筛选：标题行、搜索胶囊、窄屏那一排筛选 chip（宽屏换成左侧栏）。
+//! 顶栏与筛选：标题行、搜索胶囊、标题下方那一排筛选 chip（桌面与手机共用）。
 
 use crate::app::NativeApp;
 use crate::prelude::*;
@@ -94,8 +94,9 @@ impl NativeApp {
                     }
 
                     // 推荐页不参与搜索：这里是「按兴趣排的候选」，输入框放上去
-                    // 会让人以为输入的字能筛推荐，其实筛的是列表
-                    if self.st.page == Page::Recs {
+                    // 会让人以为输入的字能筛推荐，其实筛的是列表。
+                    // 宽屏从推荐点开的详情左侧仍是推荐页，标题也跟着保持「推荐」。
+                    if self.st.recs_in_view(!compact) {
                         ui.label(RichText::new("推荐").size(20.0).color(t.text).strong());
                         ui.add_space(6.0);
                         ui.label(
@@ -289,7 +290,7 @@ impl NativeApp {
                                 );
                                 if resp.clicked() {
                                     self.st.filter = f;
-                                    self.st.page = Page::Library;
+                                    self.st.selected = None;
                                 }
                             }
                         });
