@@ -12,6 +12,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
+# 同一分支重复触发时取消旧运行，省 runner 与缓存
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -49,8 +54,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+      # 缓存 Gradle 依赖与构建缓存（~/.gradle），不必每次重下 Gradle/AGP
+      - uses: gradle/actions/setup-gradle@v6
+      # 预编译二进制，省掉 cargo install 从源码编译 cargo-ndk 的几分钟
+      - name: Install cargo-ndk (prebuilt)
+        run: |
+          curl -sSfL https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz \
+            | tar xz -C "$HOME/.cargo/bin"
+          cargo ndk --version
       - name: Pick Android NDK
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
