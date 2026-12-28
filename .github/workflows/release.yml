@@ -35,7 +35,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: x-archive-native-windows-x64
-          path: x-archive-native-windows-x64.zip
+          path: dist/x-archive-native.exe
 
   android:
     runs-on: ubuntu-latest
